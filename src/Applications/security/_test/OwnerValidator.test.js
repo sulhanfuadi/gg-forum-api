@@ -1,0 +1,17 @@
+// test for OwnerValidator interface
+// which should throw an error when unimplemented methods are invoked
+
+const OwnerValidator = require("../OwnerValidator");
+
+describe("OwnerValidator interface", () => {
+  it("should throw error when invoke unimplemented method", async () => {
+    // Arrange
+
+    const ownerValidator = new OwnerValidator();
+
+    // Action & Assert
+    await expect(ownerValidator.verifyOwner("", "", "")).rejects.toThrow(
+      "OWNER_VALIDATOR.METHOD_NOT_IMPLEMENTED"
+    );
+  });
+});

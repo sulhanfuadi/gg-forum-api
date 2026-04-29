@@ -1,0 +1,156 @@
+const InvariantError = require("../../Commons/exceptions/InvariantError");
+const NotFoundError = require("../../Commons/exceptions/NotFoundError");
+const CommentReplyRepository = require("../../Domains/comment_replies/CommentReplyRepository");
+const AddedCommentReply = require("../../Domains/comment_replies/entities/AddedCommentReply");
+const AuthorizationError = require("../../Commons/exceptions/AuthorizationError");
+
+class CommentReplyRepositoryPostgres extends CommentReplyRepository {
+  constructor(pool, idGenerator) {
+    super();
+    this._pool = pool;
+    this._idGenerator = idGenerator;
+  }
+
+  // addCommentReply function to insert a new comment reply into the database
+  /**
+   *
+   * @param {string} commentReplyContent
+   * @param {string} threadId
+   * @param {string} commentId
+   * @param {string} ownerId
+   * @returns {Promise<AddedCommentReply>}
+   * @throws {InvariantError} If the comment reply content is empty
+   */
+  async addCommentReply(commentReplyContent, threadId, commentId, ownerId) {
+    const id = `reply-${this._idGenerator()}`;
+    const created_at = new Date();
+    const is_delete = false;
+
+    const query = {
+      text: "INSERT INTO comment_replies VALUES($1, $2, $3, $4, $5, $6, $7) Returning id, content, user_id",
+      values: [
+        id,
+        commentReplyContent,
+        created_at,
+        ownerId,
+        threadId,
+        commentId,
+        is_delete,
+      ],
+    };
+
+    const result = await this._pool.query(query);
+
+    return new AddedCommentReply({
+      id: result.rows[0].id,
+      content: result.rows[0].content,
+      owner: result.rows[0].user_id,
+    });
+  }
+
+  // getCommentReplyById function to retrieve a comment reply by its ID
+  /**
+   *
+   * @param {string} commentReplyId
+   * @returns {Promise<Object>} The comment reply object
+   * @throws {NotFoundError} If the comment reply is not found
+   */
+  async getCommentReplyById(commentReplyId) {
+    const query = {
+      text: "SELECT * FROM comment_replies WHERE id = $1",
+      values: [commentReplyId],
+    };
+
+    const result = await this._pool.query(query);
+    const comment = result.rows[0];
+
+    return comment;
+  }
+
+  // verifyCommentReplyAvailability function to check if a comment reply exists
+  /**
+   *
+   * @param {string} commentReplyId
+   * @returns {Promise<number>} The number of rows found
+   * @throws {NotFoundError} If the comment reply is not found
+   */
+  async verifyCommentReplyAvailability(commentReplyId) {
+    const query = {
+      text: "SELECT * FROM comment_replies WHERE id = $1",
+      values: [commentReplyId],
+    };
+
+    const { rowCount } = await this._pool.query(query);
+
+    if (!rowCount) {
+      throw new NotFoundError("comment reply not found");
+    }
+
+    return rowCount;
+  }
+
+  // verifyCommentReplyOwner function to check if the user is the owner of the comment reply
+  /**
+   *
+   * @param {string} commentReplyId
+   * @param {string} ownerId
+   * @returns {Promise<number>} The number of rows found
+   * @throws {AuthorizationError} If the user is not the owner of the comment reply
+   */
+  async verifyCommentReplyOwner(commentReplyId, ownerId) {
+    const query = {
+      text: "SELECT 1 FROM comment_replies WHERE id = $1 AND user_id = $2",
+      values: [commentReplyId, ownerId],
+    };
+
+    const { rowCount } = await this._pool.query(query);
+
+    if (!rowCount) {
+      throw new AuthorizationError("You are not the owner of this comment");
+    }
+
+    return rowCount;
+  }
+
+  // getCommentReplyByCommentId function to retrieve all replies for a specific comment
+  /**
+   *
+   * @param {string} commentId
+   * @returns {Promise<Array>} An array of comment replies
+   */
+  async getCommentReplyByCommentId(commentId) {
+    const query = {
+      text: "SELECT * FROM comment_replies WHERE comment_id = $1 ORDER BY created_at ASC",
+      values: [commentId],
+    };
+
+    const result = await this._pool.query(query);
+
+    return result.rows;
+  }
+
+  // deleteCommentReply function to mark a comment reply as deleted
+  /**
+   *
+   * @param {string} commentReplyId
+   * @param {string} threadId
+   * @param {string} commentId
+   * @param {string} ownerId
+   * @returns {Promise<void>}
+   * @throws {InvariantError} If the deletion fails
+   */
+  async deleteCommentReply(commentReplyId, threadId, commentId, ownerId) {
+    const query = {
+      text: "UPDATE comment_replies SET is_delete = true WHERE id = $1 AND thread_id = $2 AND user_id = $3 AND comment_id = $4 RETURNING id",
+      values: [commentReplyId, threadId, ownerId, commentId],
+    };
+
+    const result = await this._pool.query(query);
+
+    if (!result.rowCount) {
+      throw new InvariantError("failed to delete comment");
+    }
+  }
+}
+
+module.exports = CommentReplyRepositoryPostgres;
